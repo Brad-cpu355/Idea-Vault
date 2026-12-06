@@ -572,6 +572,7 @@ function renderModal(){
     <span class="section-label">Notes</span>
     <textarea class="field-input" data-field="notes" placeholder="Anything else worth remembering">${escapeHtml(idea.develop.notes)}</textarea>
 
+    <button class="ai-btn" id="aiReviewBtn">Copy for review</button>
     <button class="ai-btn" id="aiExpandBtn">Copy a prompt to develop this idea</button>
     <div id="aiPasteback" style="display:none; margin-top:10px;">
       <span class="section-label">Paste the AI's reply here to file it</span>
@@ -642,7 +643,12 @@ function renderModal(){
     renderList();
   });
 
-  document.getElementById('aiExpandBtn').addEventListener('click', () => copyPromptForIdea(idea));
+  document.getElementById('aiReviewBtn').addEventListener('click', event => {
+    copyIdeaPrompt(buildReviewPrompt(idea), event.currentTarget);
+  });
+  document.getElementById('aiExpandBtn').addEventListener('click', event => {
+    copyIdeaPrompt(buildPrompt(idea), event.currentTarget);
+  });
   document.getElementById('aiSaveBtn').addEventListener('click', async () => {
     const text = document.getElementById('aiPasteInput').value.trim();
     if(!text) return;
@@ -702,22 +708,43 @@ Give a tight, concrete response covering:
 Keep it under 180 words, no headers, plain conversational prose, no markdown formatting.`;
 }
 
-async function copyPromptForIdea(idea){
-  const prompt = buildPrompt(idea);
-  const btn = document.getElementById('aiExpandBtn');
+function buildReviewPrompt(idea){
+  const fields = [
+    ['Title', idea.title],
+    ['Original note', idea.body],
+    ['Problem it solves', idea.develop.problem],
+    ['Who needs it', idea.develop.who],
+    ['How it might work', idea.develop.how],
+    ['Next concrete step', idea.develop.nextStep],
+    ['Notes', idea.develop.notes],
+  ];
+  const entry = fields.filter(([, value]) => value?.trim())
+    .map(([label, value]) => label + ': ' + value)
+    .join('\n\n');
+
+  return `Review this Idea Vault entry. Ask me one question about the weakest assumption in my reasoning and wait for my answer. Then give me the strongest rival explanation, fact-check the claims that could change the conclusion using reliable sources, and tell me what evidence would distinguish the explanations.
+
+${entry}`;
+}
+
+async function copyIdeaPrompt(prompt, btn){
+  const label = btn.textContent;
   const pasteback = document.getElementById('aiPasteback');
+  btn.disabled = true;
 
   try{
     await navigator.clipboard.writeText(prompt);
     btn.textContent = 'Copied — paste into any AI chat';
+    setTimeout(() => {
+      btn.textContent = label;
+      btn.disabled = false;
+    }, 3000);
   }catch(e){
-    // clipboard API blocked — fall back to a manual copy prompt
     window.prompt('Copy this prompt manually:', prompt);
-    btn.textContent = 'Copy a prompt to develop this idea';
+    btn.disabled = false;
   }
 
   pasteback.style.display = 'block';
-  setTimeout(() => { btn.textContent = 'Copy a prompt to develop this idea'; }, 3000);
 }
 
 // ---------- init ----------
