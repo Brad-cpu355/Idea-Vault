@@ -3,6 +3,17 @@
 // for everything else. This replaces the old Pages "functions/" convention,
 // which plain Workers deployments don't auto-detect.
 
+const WORLD_FIELDS = ['observation', 'hypothesis', 'evidence', 'alternatives', 'indicators'];
+
+function normalizeEntryDetails(details) {
+  return {
+    type: details?.type === 'world' ? 'world' : 'technical',
+    world: Object.fromEntries(WORLD_FIELDS.map(key => [
+      key, typeof details?.world?.[key] === 'string' ? details.world[key] : ''
+    ]))
+  };
+}
+
 function rowToIdea(row) {
   return {
     id: row.id,
@@ -18,6 +29,7 @@ function rowToIdea(row) {
       nextStep: row.develop_next_step || '',
       notes: row.develop_notes || ''
     },
+    entryDetails: normalizeEntryDetails(JSON.parse(row.entry_details || 'null')),
     aiNotes: JSON.parse(row.ai_notes || '[]')
   };
 }
@@ -45,6 +57,7 @@ async function createIdea(request, env) {
     const payload = await request.json();
     const title = (payload.title || '').toString().slice(0, 500);
     const body = (payload.body || '').toString();
+    const entryDetails = normalizeEntryDetails(payload.entryDetails);
 
     if (!body.trim()) {
       return json({ error: 'Idea body is required' }, 400);
@@ -57,13 +70,14 @@ async function createIdea(request, env) {
 
     await env.DB.prepare(
       `INSERT INTO ideas
-        (id, number, title, body, status, created_at, develop_problem, develop_who, develop_how, develop_next_step, develop_notes, ai_notes)
-       VALUES (?, ?, ?, ?, 'spark', ?, '', '', '', '', '', '[]')`
-    ).bind(id, number, title, body, createdAt).run();
+        (id, number, title, body, status, created_at, develop_problem, develop_who, develop_how, develop_next_step, develop_notes, ai_notes, entry_details)
+       VALUES (?, ?, ?, ?, 'spark', ?, '', '', '', '', '', '[]', ?)`
+    ).bind(id, number, title, body, createdAt, JSON.stringify(entryDetails)).run();
 
     return json({
       id, number, title, body, status: 'spark', createdAt,
       develop: { problem: '', who: '', how: '', nextStep: '', notes: '' },
+      entryDetails,
       aiNotes: []
     });
   } catch (err) {
@@ -80,7 +94,7 @@ async function updateIdea(id, request, env) {
       `UPDATE ideas SET
         title = ?, body = ?, status = ?,
         develop_problem = ?, develop_who = ?, develop_how = ?, develop_next_step = ?, develop_notes = ?,
-        ai_notes = ?
+        ai_notes = ?, entry_details = COALESCE(?, entry_details)
        WHERE id = ?`
     ).bind(
       (payload.title || '').toString().slice(0, 500),
@@ -92,6 +106,7 @@ async function updateIdea(id, request, env) {
       (develop.nextStep || '').toString(),
       (develop.notes || '').toString(),
       JSON.stringify(payload.aiNotes || []),
+      payload.entryDetails ? JSON.stringify(normalizeEntryDetails(payload.entryDetails)) : null,
       id
     ).run();
 
@@ -130,3 +145,4 @@ export default {
     return env.ASSETS.fetch(request);
   }
 };
+

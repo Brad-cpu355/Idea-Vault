@@ -305,6 +305,8 @@
     line-height:1.4;
     min-height:20px;
   }
+  .entry-type{ max-width:100%; padding:6px; background:var(--paper); color:var(--ink); }
+  .capture-row{ gap:8px; flex-wrap:wrap; }
   .field-input::placeholder{ color:#9a927a; }
 
   .ai-btn{
@@ -378,14 +380,15 @@
 </head>
 <body>
 
-<p class="eyebrow">Personal filing office — est. today</p>
+<p class="eyebrow">Personal filing office - est. today</p>
 <h1>Idea Vault</h1>
 <p class="tagline">Catch it before it gets away. Develop it whenever you're ready.</p>
 
 <div class="capture">
   <textarea id="captureInput" placeholder="What's the idea? Just get it down..."></textarea>
   <div class="capture-row">
-    <button class="stamp-btn" id="captureBtn">File this idea</button>
+    <select class="entry-type" aria-label="Entry type" id="captureType"><option value="technical">Technical idea</option><option value="world">World / geopolitical thought</option></select>
+    <button class="stamp-btn" id="captureBtn">File entry</button>
   </div>
 </div>
 
@@ -398,7 +401,7 @@
 </div>
 
 <div id="list">
-  <div class="loading-line">OPENING THE VAULT…</div>
+  <div class="loading-line">OPENING THE VAULT.</div>
 </div>
 
 <div class="modal-overlay" id="modalOverlay">
@@ -413,7 +416,17 @@ const STATUS_LABELS = {
   built: 'Built by others'
 };
 
+const WORLD_FIELDS = [
+  ['observation', 'Observation or question', 'What caught your attention?'],
+  ['hypothesis', 'Working hypothesis', 'What might explain it?'],
+  ['evidence', 'Evidence and sources', 'What supports or challenges your hypothesis?'],
+  ['alternatives', 'Alternative explanations', 'What else could explain the same observations?'],
+  ['indicators', 'What would change your mind?', 'What evidence would make you revise your view?']
+];
+
 let ideas = [];
+let flushEdits = async () => true;
+let closing = false;
 let currentFilter = 'all';
 let openIdeaId = null;
 
@@ -432,11 +445,11 @@ async function loadIdeas(){
   }
 }
 
-async function createIdeaRemote(title, body){
+async function createIdeaRemote(title, body, type){
   const res = await fetch('/api/ideas', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title, body })
+    body: JSON.stringify({ title, body, entryDetails: { type } })
   });
   if(!res.ok) throw new Error('Create failed: ' + res.status);
   return await res.json();
@@ -476,13 +489,13 @@ document.getElementById('captureBtn').addEventListener('click', async () => {
   btn.disabled = true;
 
   try{
-    const idea = await createIdeaRemote(deriveTitle(text), text);
+    const idea = await createIdeaRemote(deriveTitle(text), text, document.getElementById('captureType').value);
     ideas.unshift(idea);
     input.value = '';
     renderList();
   }catch(e){
     console.error(e);
-    alert('Could not save that idea — check your connection and try again.');
+    alert('Could not save that idea - check your connection and try again.');
   }
   btn.disabled = false;
 });
@@ -510,7 +523,8 @@ function renderList(){
   list.innerHTML = filtered.map(idea => `
     <div class="card" data-id="${idea.id}">
       <div class="stamp ${idea.status}">${STATUS_LABELS[idea.status]}</div>
-      <div class="idea-id">IDEA NO. ${idea.number} — FILED ${formatDate(idea.createdAt)}</div>
+      <div class="idea-id">IDEA NO. ${idea.number} - FILED ${formatDate(idea.createdAt)}</div>
+      <div class="idea-id">${idea.entryDetails?.type === 'world' ? 'World / geopolitical thought' : 'Technical idea'}</div>
       <div class="idea-title">${escapeHtml(idea.title)}</div>
       <p class="idea-snippet">${escapeHtml(idea.body)}</p>
     </div>
@@ -534,10 +548,16 @@ function openModal(id){
   document.getElementById('modalOverlay').classList.add('open');
 }
 async function closeModal(){
-  document.getElementById('modalOverlay').classList.remove('open');
-  openIdeaId = null;
-  ideas = await loadIdeas();
-  renderList();
+  if(closing) return;
+  closing = true;
+  try{
+    if(!await flushEdits()) return;
+    document.getElementById('modalOverlay').classList.remove('open');
+    openIdeaId = null;
+    renderList();
+  }finally{
+    closing = false;
+  }
 }
 
 function renderModal(){
@@ -547,7 +567,7 @@ function renderModal(){
 
   m.innerHTML = `
     <button class="modal-close" id="closeBtn">&times;</button>
-    <div class="idea-id">IDEA NO. ${idea.number} — FILED ${formatDate(idea.createdAt)}</div>
+    <div class="idea-id">IDEA NO. ${idea.number} - FILED ${formatDate(idea.createdAt)}</div>
     <textarea class="modal-title-input" id="titleInput" rows="1">${escapeHtml(idea.title)}</textarea>
     <textarea class="modal-body-input" id="bodyInput" placeholder="The original spark...">${escapeHtml(idea.body)}</textarea>
 
@@ -557,6 +577,9 @@ function renderModal(){
       `).join('')}
     </div>
 
+    <label class="section-label" for="entryType">Entry type</label>
+    <select class="entry-type" aria-label="Entry type" id="entryType"><option value="technical">Technical idea</option><option value="world">World / geopolitical thought</option></select>
+    <div id="technicalFields">
     <span class="section-label">The problem it solves</span>
     <textarea class="field-input" data-field="problem" placeholder="Who's stuck, and why?">${escapeHtml(idea.develop.problem)}</textarea>
 
@@ -568,6 +591,14 @@ function renderModal(){
 
     <span class="section-label">Next concrete step</span>
     <textarea class="field-input" data-field="nextStep" placeholder="One small action that moves this forward">${escapeHtml(idea.develop.nextStep)}</textarea>
+
+    </div>
+    <div id="worldFields" hidden>
+      ${WORLD_FIELDS.map(([key, label, placeholder]) => `
+        <label class="section-label" for="world-${key}">${label}</label>
+        <textarea class="field-input" id="world-${key}" data-world="${key}" placeholder="${placeholder}">${escapeHtml(idea.entryDetails?.world?.[key] || '')}</textarea>
+      `).join('')}
+    </div>
 
     <span class="section-label">Notes</span>
     <textarea class="field-input" data-field="notes" placeholder="Anything else worth remembering">${escapeHtml(idea.develop.notes)}</textarea>
@@ -597,50 +628,84 @@ function renderModal(){
   document.getElementById('closeBtn').addEventListener('click', closeModal);
   document.getElementById('deleteBtn').addEventListener('click', () => deleteIdea(idea.id));
 
-  // autosize
-  ['titleInput','bodyInput'].forEach(id => {
-    const el = document.getElementById(id);
-    autoResize(el);
-    el.addEventListener('input', () => autoResize(el));
-  });
-  m.querySelectorAll('.field-input').forEach(el => autoResize(el));
+  const type = m.querySelector('#entryType');
+  const saveNote = m.querySelector('#saveNote');
+  idea.entryDetails ??= { type: 'technical', world: {} };
+  idea.entryDetails.world ??= {};
+  type.value = idea.entryDetails.type;
 
-  // field updates (debounced-ish via blur + input save)
-  const debouncedSave = debounce(async () => {
-    idea.title = document.getElementById('titleInput').value.trim() || idea.title;
-    idea.body = document.getElementById('bodyInput').value;
-    m.querySelectorAll('.field-input').forEach(el => {
-      idea.develop[el.dataset.field] = el.value;
+  function showFields(){
+    const world = type.value === 'world';
+    m.querySelector('#technicalFields').hidden = world;
+    m.querySelector('#worldFields').hidden = !world;
+    m.querySelector('[data-status="built"]').hidden = world && idea.status !== 'built';
+    m.querySelector('#aiExpandBtn').textContent = world
+      ? 'Copy a prompt to explore this thought'
+      : 'Copy a prompt to develop this idea';
+    m.querySelectorAll('textarea').forEach(el => {
+      if(el.getClientRects().length) autoResize(el);
     });
-    document.getElementById('saveNote').textContent = 'Saving...';
-    try{
-      await updateIdeaRemote(idea);
-      document.getElementById('saveNote').textContent = 'Saved automatically';
-    }catch(e){
-      console.error(e);
-      document.getElementById('saveNote').textContent = 'Could not save — check connection';
-    }
-    renderList();
-  }, 500);
+  }
+  showFields();
 
-  document.getElementById('titleInput').addEventListener('input', debouncedSave);
-  document.getElementById('bodyInput').addEventListener('input', debouncedSave);
-  m.querySelectorAll('.field-input').forEach(el => {
-    el.addEventListener('input', () => { autoResize(el); debouncedSave(); });
+  let dirty = false;
+  let timer;
+  let pending = Promise.resolve(true);
+
+  function save(){
+    clearTimeout(timer);
+    dirty = false;
+    const snapshot = JSON.parse(JSON.stringify(idea));
+    saveNote.textContent = 'Saving...';
+    pending = pending.then(async () => {
+      try{
+        await updateIdeaRemote(snapshot);
+        saveNote.textContent = 'Saved automatically';
+        return true;
+      }catch(error){
+        console.error(error);
+        saveNote.textContent = 'Could not save - check connection';
+        return false;
+      }
+    });
+    return pending;
+  }
+
+  flushEdits = async () => {
+    const saved = await pending;
+    if(dirty || !saved) return await save() && !dirty;
+    return true;
+  };
+
+  m.oninput = event => {
+    const el = event.target;
+    if(el.tagName !== 'TEXTAREA') return;
+    autoResize(el);
+    if(el.id === 'aiPasteInput') return;
+    if(el.id === 'titleInput') idea.title = el.value.trim() || idea.title;
+    if(el.id === 'bodyInput') idea.body = el.value;
+    if(el.dataset.field) idea.develop[el.dataset.field] = el.value;
+    if(el.dataset.world) idea.entryDetails.world[el.dataset.world] = el.value;
+    dirty = true;
+    clearTimeout(timer);
+    timer = setTimeout(save, 500);
+  };
+
+  type.addEventListener('change', () => {
+    idea.entryDetails.type = type.value;
+    showFields();
+    save();
   });
 
-  document.getElementById('statusRow').addEventListener('click', async (e) => {
-    const btn = e.target.closest('.status-btn');
+  m.querySelector('#statusRow').addEventListener('click', event => {
+    const btn = event.target.closest('.status-btn');
     if(!btn) return;
     idea.status = btn.dataset.status;
-    try{
-      await updateIdeaRemote(idea);
-    }catch(e){
-      console.error(e);
-      alert('Could not update status — check your connection.');
-    }
-    renderModal();
-    renderList();
+    m.querySelectorAll('.status-btn').forEach(button => {
+      button.classList.toggle('selected', button === btn);
+    });
+    m.querySelector('[data-status="built"]').hidden = type.value === 'world' && idea.status !== 'built';
+    save();
   });
 
   document.getElementById('aiReviewBtn').addEventListener('click', event => {
@@ -652,14 +717,23 @@ function renderModal(){
   document.getElementById('aiSaveBtn').addEventListener('click', async () => {
     const text = document.getElementById('aiPasteInput').value.trim();
     if(!text) return;
-    idea.aiNotes.unshift({ date: Date.now(), text });
-    try{
-      await updateIdeaRemote(idea);
-    }catch(e){
-      console.error(e);
-      alert('Could not save that reply — check your connection.');
+    const button = document.getElementById('aiSaveBtn');
+    button.disabled = true;
+    const reply = { date: Date.now(), text };
+    idea.aiNotes.unshift(reply);
+    if(await save()){
+      document.getElementById('aiPasteInput').value = '';
+      const note = document.createElement('div');
+      note.className = 'ai-note';
+      const date = document.createElement('span');
+      date.className = 'ai-note-date';
+      date.textContent = formatDate(reply.date);
+      note.append(date, text);
+      document.getElementById('aiNotesContainer').prepend(note);
+    }else{
+      idea.aiNotes = idea.aiNotes.filter(item => item !== reply);
     }
-    renderModal();
+    button.disabled = false;
   });
 }
 
@@ -668,29 +742,27 @@ function autoResize(el){
   el.style.height = el.scrollHeight + 'px';
 }
 
-function debounce(fn, wait){
-  let t;
-  return (...args) => {
-    clearTimeout(t);
-    t = setTimeout(() => fn(...args), wait);
-  };
-}
-
 async function deleteIdea(id){
   if(!confirm('Delete this idea for good?')) return;
+  if(!await flushEdits()) return;
   try{
     await deleteIdeaRemote(id);
     ideas = ideas.filter(i => i.id !== id);
   }catch(e){
     console.error(e);
-    alert('Could not delete — check your connection.');
+    alert('Could not delete - check your connection.');
+    return;
   }
-  closeModal();
-  renderList();
+  await closeModal();
 }
 
 // ---------- AI prompt copy ----------
 function buildPrompt(idea){
+  if(idea.entryDetails?.type === 'world'){
+    return `Explore this geopolitical or world-affairs thought. Separate observations from inference. Identify the main actors and incentives, compare plausible explanations, and suggest evidence that could distinguish them. Flag factual claims that need checking.
+
+${formatEntryFields(idea)}`;
+  }
   return `Someone jotted down this idea. Help them think it through like a sharp, honest collaborator.
 
 Idea title: ${idea.title}
@@ -708,23 +780,30 @@ Give a tight, concrete response covering:
 Keep it under 180 words, no headers, plain conversational prose, no markdown formatting.`;
 }
 
-function buildReviewPrompt(idea){
+function formatEntryFields(idea){
   const fields = [
     ['Title', idea.title],
     ['Original note', idea.body],
-    ['Problem it solves', idea.develop.problem],
-    ['Who needs it', idea.develop.who],
-    ['How it might work', idea.develop.how],
-    ['Next concrete step', idea.develop.nextStep],
+    ...(idea.entryDetails?.type === 'world'
+      ? WORLD_FIELDS.map(([key, label]) => [label, idea.entryDetails.world?.[key]])
+      : [
+        ['Problem it solves', idea.develop.problem],
+        ['Who needs it', idea.develop.who],
+        ['How it might work', idea.develop.how],
+        ['Next concrete step', idea.develop.nextStep]
+      ]),
     ['Notes', idea.develop.notes],
   ];
-  const entry = fields.filter(([, value]) => value?.trim())
+  return fields.filter(([, value]) => value?.trim())
     .map(([label, value]) => label + ': ' + value)
     .join('\n\n');
 
+}
+
+function buildReviewPrompt(idea){
   return `Review this Idea Vault entry. Ask me one question about the weakest assumption in my reasoning and wait for my answer. Then give me the strongest rival explanation, fact-check the claims that could change the conclusion using reliable sources, and tell me what evidence would distinguish the explanations.
 
-${entry}`;
+${formatEntryFields(idea)}`;
 }
 
 async function copyIdeaPrompt(prompt, btn){
@@ -734,7 +813,7 @@ async function copyIdeaPrompt(prompt, btn){
 
   try{
     await navigator.clipboard.writeText(prompt);
-    btn.textContent = 'Copied — paste into any AI chat';
+    btn.textContent = 'Copied - paste into any AI chat';
     setTimeout(() => {
       btn.textContent = label;
       btn.disabled = false;
@@ -756,3 +835,4 @@ async function copyIdeaPrompt(prompt, btn){
 
 </body>
 </html>
+
