@@ -603,6 +603,7 @@ function renderModal(){
     <span class="section-label">Notes</span>
     <textarea class="field-input" data-field="notes" placeholder="Anything else worth remembering">${escapeHtml(idea.develop.notes)}</textarea>
 
+    <button class="ai-btn" id="openObservatory">Open topic in Media Observatory</button>
     <button class="ai-btn" id="aiReviewBtn">Copy for review</button>
     <button class="ai-btn" id="aiExpandBtn">Copy a prompt to develop this idea</button>
     <div id="aiPasteback" style="display:none; margin-top:10px;">
@@ -706,6 +707,13 @@ function renderModal(){
     });
     m.querySelector('[data-status="built"]').hidden = type.value === 'world' && idea.status !== 'built';
     save();
+  });
+
+  document.getElementById('openObservatory').addEventListener('click', async () => {
+    if(!await flushEdits()) return;
+    const link = new URL('https://global-media-observatory.brad11man.workers.dev/topic-archives');
+    link.hash = new URLSearchParams({ idea: idea.id, title: idea.title }).toString();
+    location.assign(link);
   });
 
   document.getElementById('aiReviewBtn').addEventListener('click', event => {
