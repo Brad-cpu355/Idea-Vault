@@ -7,7 +7,10 @@ const WORLD_FIELDS = ['observation', 'hypothesis', 'evidence', 'alternatives', '
 
 function normalizeEntryDetails(details) {
   return {
-    type: details?.type === 'world' ? 'world' : 'technical',
+    type: ['world', 'astronomy'].includes(details?.type) ? details.type : 'technical',
+    sources: Object.fromEntries(['papers', 'websites', 'videos'].map(key => [
+      key, typeof details?.sources?.[key] === 'string' ? details.sources[key] : ''
+    ])),
     world: Object.fromEntries(WORLD_FIELDS.map(key => [
       key, typeof details?.world?.[key] === 'string' ? details.world[key] : ''
     ]))

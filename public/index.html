@@ -217,12 +217,23 @@
   .modal-overlay.open{ display:block; }
   .modal{
     background:var(--paper);
-    max-width:520px;
+    max-width:960px;
     margin:20px auto 40px;
     border-radius:3px;
-    padding:20px 18px 24px;
+    padding:clamp(16px, 3vw, 32px);
     position:relative;
     box-shadow:0 20px 50px rgba(0,0,0,0.5);
+  }
+  .modal textarea{ max-height:none; overflow:hidden; }
+  .modal .field-input{ min-height:76px; }
+  .source-grid{ display:grid; gap:16px; grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .source-grid .field-input{ min-height:105px; }
+  .source-links{ display:flex; flex-wrap:wrap; gap:6px 12px; margin:4px 0; font-size:12px; }
+  .source-links a{ color:var(--navy); overflow-wrap:anywhere; }
+  @media(max-width:680px){
+    .modal-overlay{ padding:8px; }
+    .modal{ margin:0 auto 12px; }
+    .source-grid{ grid-template-columns:1fr; gap:0; }
   }
   .modal-close{
     position:absolute; top:12px; right:14px;
@@ -252,7 +263,7 @@
     border:none; background:transparent;
     outline:none;
     resize:none;
-    min-height:60px;
+    min-height:110px;
     line-height:1.5;
     margin-bottom:14px;
     border-bottom:1px dashed rgba(0,0,0,0.15);
@@ -387,7 +398,7 @@
 <div class="capture">
   <textarea id="captureInput" placeholder="What's the idea? Just get it down..."></textarea>
   <div class="capture-row">
-    <select class="entry-type" aria-label="Entry type" id="captureType"><option value="technical">Technical idea</option><option value="world">World / geopolitical thought</option></select>
+    <select class="entry-type" aria-label="Entry type" id="captureType"><option value="technical">Technical idea</option><option value="world">World / geopolitical thought</option><option value="astronomy">Astronomy</option></select>
     <button class="stamp-btn" id="captureBtn">File entry</button>
   </div>
 </div>
@@ -415,6 +426,13 @@ const STATUS_LABELS = {
   shelved: 'Shelved',
   built: 'Built by others'
 };
+
+const ENTRY_TYPES = { technical: 'Technical idea', world: 'World / geopolitical thought', astronomy: 'Astronomy' };
+const SOURCE_GROUPS = [
+  ['papers', 'Papers', 'Paper title, DOI or URL, and what the study shows'],
+  ['websites', 'Websites', 'Page URL, publisher, and what you learned'],
+  ['videos', 'Videos', 'Video URL, channel, and relevant timestamp']
+];
 
 const WORLD_FIELDS = [
   ['observation', 'Observation or question', 'What caught your attention?'],
@@ -524,7 +542,7 @@ function renderList(){
     <div class="card" data-id="${idea.id}">
       <div class="stamp ${idea.status}">${STATUS_LABELS[idea.status]}</div>
       <div class="idea-id">IDEA NO. ${idea.number} - FILED ${formatDate(idea.createdAt)}</div>
-      <div class="idea-id">${idea.entryDetails?.type === 'world' ? 'World / geopolitical thought' : 'Technical idea'}</div>
+      <div class="idea-id">${ENTRY_TYPES[idea.entryDetails?.type] || ENTRY_TYPES.technical}</div>
       <div class="idea-title">${escapeHtml(idea.title)}</div>
       <p class="idea-snippet">${escapeHtml(idea.body)}</p>
     </div>
@@ -544,8 +562,8 @@ function escapeHtml(str){
 // ---------- modal ----------
 function openModal(id){
   openIdeaId = id;
-  renderModal();
   document.getElementById('modalOverlay').classList.add('open');
+  renderModal();
 }
 async function closeModal(){
   if(closing) return;
@@ -560,6 +578,43 @@ async function closeModal(){
   }
 }
 
+function renderEvidence(idea){
+  return `
+    <section aria-labelledby="evidence-heading">
+      <h3 class="section-label" id="evidence-heading">Evidence and sources</h3>
+      <div class="source-grid">
+        ${SOURCE_GROUPS.map(([key, label, placeholder]) => `
+          <div>
+            <label class="section-label" for="source-${key}">${label}</label>
+            <textarea class="field-input" id="source-${key}" data-source="${key}" placeholder="${placeholder}">${escapeHtml(idea.entryDetails?.sources?.[key] || '')}</textarea>
+            <div class="source-links"></div>
+          </div>
+        `).join('')}
+      </div>
+      <label class="section-label" for="world-evidence">General evidence notes</label>
+      <textarea class="field-input" id="world-evidence" data-world="evidence" placeholder="Summarise how the evidence bears on your question">${escapeHtml(idea.entryDetails?.world?.evidence || '')}</textarea>
+    </section>`;
+}
+
+function showSourceLinks(field){
+  const links = field.nextElementSibling;
+  const urls = new Set(field.value.match(/https?:\/\/[^\s<>"']+/gi) || []);
+  links.replaceChildren();
+  for(const candidate of urls){
+    try{
+      const url = new URL(candidate);
+      if(!['https:', 'http:'].includes(url.protocol)) continue;
+      const link = document.createElement('a');
+      link.href = url.href;
+      link.textContent = url.hostname + (url.pathname === '/' ? '' : url.pathname.slice(0, 42));
+      link.title = url.href;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      links.append(link);
+    }catch{}
+  }
+}
+
 function renderModal(){
   const idea = ideas.find(i => i.id === openIdeaId);
   if(!idea) return;
@@ -568,8 +623,8 @@ function renderModal(){
   m.innerHTML = `
     <button class="modal-close" id="closeBtn">&times;</button>
     <div class="idea-id">IDEA NO. ${idea.number} - FILED ${formatDate(idea.createdAt)}</div>
-    <textarea class="modal-title-input" id="titleInput" rows="1">${escapeHtml(idea.title)}</textarea>
-    <textarea class="modal-body-input" id="bodyInput" placeholder="The original spark...">${escapeHtml(idea.body)}</textarea>
+    <textarea class="modal-title-input" aria-label="Entry title" id="titleInput" rows="1">${escapeHtml(idea.title)}</textarea>
+    <textarea class="modal-body-input" aria-label="Original note" id="bodyInput" placeholder="The original spark...">${escapeHtml(idea.body)}</textarea>
 
     <div class="status-row" id="statusRow">
       ${Object.entries(STATUS_LABELS).map(([key,label]) => `
@@ -578,7 +633,7 @@ function renderModal(){
     </div>
 
     <label class="section-label" for="entryType">Entry type</label>
-    <select class="entry-type" aria-label="Entry type" id="entryType"><option value="technical">Technical idea</option><option value="world">World / geopolitical thought</option></select>
+    <select class="entry-type" aria-label="Entry type" id="entryType"><option value="technical">Technical idea</option><option value="world">World / geopolitical thought</option><option value="astronomy">Astronomy</option></select>
     <div id="technicalFields">
     <span class="section-label">The problem it solves</span>
     <textarea class="field-input" data-field="problem" placeholder="Who's stuck, and why?">${escapeHtml(idea.develop.problem)}</textarea>
@@ -594,7 +649,7 @@ function renderModal(){
 
     </div>
     <div id="worldFields" hidden>
-      ${WORLD_FIELDS.map(([key, label, placeholder]) => `
+      ${WORLD_FIELDS.map(([key, label, placeholder]) => key === 'evidence' ? renderEvidence(idea) : `
         <label class="section-label" for="world-${key}">${label}</label>
         <textarea class="field-input" id="world-${key}" data-world="${key}" placeholder="${placeholder}">${escapeHtml(idea.entryDetails?.world?.[key] || '')}</textarea>
       `).join('')}
@@ -633,10 +688,12 @@ function renderModal(){
   const saveNote = m.querySelector('#saveNote');
   idea.entryDetails ??= { type: 'technical', world: {} };
   idea.entryDetails.world ??= {};
+  idea.entryDetails.sources ??= {};
+  m.querySelectorAll('[data-source]').forEach(showSourceLinks);
   type.value = idea.entryDetails.type;
 
   function showFields(){
-    const world = type.value === 'world';
+    const world = type.value !== 'technical';
     m.querySelector('#technicalFields').hidden = world;
     m.querySelector('#worldFields').hidden = !world;
     m.querySelector('[data-status="built"]').hidden = world && idea.status !== 'built';
@@ -687,6 +744,10 @@ function renderModal(){
     if(el.id === 'bodyInput') idea.body = el.value;
     if(el.dataset.field) idea.develop[el.dataset.field] = el.value;
     if(el.dataset.world) idea.entryDetails.world[el.dataset.world] = el.value;
+    if(el.dataset.source){
+      idea.entryDetails.sources[el.dataset.source] = el.value;
+      showSourceLinks(el);
+    }
     dirty = true;
     clearTimeout(timer);
     timer = setTimeout(save, 500);
@@ -705,7 +766,7 @@ function renderModal(){
     m.querySelectorAll('.status-btn').forEach(button => {
       button.classList.toggle('selected', button === btn);
     });
-    m.querySelector('[data-status="built"]').hidden = type.value === 'world' && idea.status !== 'built';
+    m.querySelector('[data-status="built"]').hidden = type.value !== 'technical' && idea.status !== 'built';
     save();
   });
 
@@ -747,7 +808,7 @@ function renderModal(){
 
 function autoResize(el){
   el.style.height = 'auto';
-  el.style.height = el.scrollHeight + 'px';
+  el.style.height = (el.scrollHeight + el.offsetHeight - el.clientHeight) + 'px';
 }
 
 async function deleteIdea(id){
@@ -766,6 +827,9 @@ async function deleteIdea(id){
 
 // ---------- AI prompt copy ----------
 function buildPrompt(idea){
+  if(idea.entryDetails?.type === 'astronomy'){
+    return `Explore this astronomy question. Distinguish observations from model assumptions, evaluate the source quality and uncertainties, and suggest measurements or published results that could distinguish the explanations.\n\n${formatEntryFields(idea)}`;
+  }
   if(idea.entryDetails?.type === 'world'){
     return `Explore this geopolitical or world-affairs thought. Separate observations from inference. Identify the main actors and incentives, compare plausible explanations, and suggest evidence that could distinguish them. Flag factual claims that need checking.
 
@@ -792,7 +856,7 @@ function formatEntryFields(idea){
   const fields = [
     ['Title', idea.title],
     ['Original note', idea.body],
-    ...(idea.entryDetails?.type === 'world'
+    ...(['world', 'astronomy'].includes(idea.entryDetails?.type)
       ? WORLD_FIELDS.map(([key, label]) => [label, idea.entryDetails.world?.[key]])
       : [
         ['Problem it solves', idea.develop.problem],
@@ -800,6 +864,7 @@ function formatEntryFields(idea){
         ['How it might work', idea.develop.how],
         ['Next concrete step', idea.develop.nextStep]
       ]),
+    ...SOURCE_GROUPS.map(([key, label]) => [label, idea.entryDetails?.sources?.[key]]),
     ['Notes', idea.develop.notes],
   ];
   return fields.filter(([, value]) => value?.trim())
